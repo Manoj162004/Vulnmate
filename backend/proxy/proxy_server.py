@@ -11,14 +11,10 @@ logger = logging.getLogger("vulnmate.proxy.server")
 
 
 # ── mitmproxy addon to capture / hold requests ───────────────────────────────
-try:
-    import mitmproxy.http
-    from mitmproxy import options
-    from mitmproxy.tools.dump import DumpMaster
-    MITMPROXY_AVAILABLE = True
-except ImportError:
-    MITMPROXY_AVAILABLE = False
-    logger.warning("mitmproxy not installed. Proxy features will be limited.")
+import mitmproxy.http
+from mitmproxy import options
+from mitmproxy.tools.dump import DumpMaster
+MITMPROXY_AVAILABLE = True
 
 
 class VulnMateAddon:

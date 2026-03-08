@@ -57,6 +57,10 @@ function startPythonBackend() {
 
   if (isDev) {
     backendPath = path.join(__dirname, '../../backend/main.py')
+    const venvWin = path.join(__dirname, '../../venv/Scripts/python.exe')
+    const venvUnix = path.join(__dirname, '../../venv/bin/python')
+    if (fs.existsSync(venvWin)) pythonCmd = venvWin
+    else if (fs.existsSync(venvUnix)) pythonCmd = venvUnix
   } else {
     backendPath = path.join(process.resourcesPath, 'backend', 'main.py')
     // Use bundled python in production

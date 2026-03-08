@@ -13,19 +13,20 @@ RUN apt-get update && apt-get install -y \
     libssl-dev \
     curl \
     nmap \
+    nikto \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Python dependencies
 COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt
+    pip install --no-cache-dir -r requirements.txt && \
+    playwright install --with-deps chromium
 
 # Copy application code
 COPY . .
 
-# Create non-root user
-RUN useradd -m -u 1000 vulnmate && chown -R vulnmate:vulnmate /app
-USER vulnmate
+# Run as root so terminal agents can use apt and raw sockets
+USER root
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \

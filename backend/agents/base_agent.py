@@ -9,14 +9,10 @@ from typing import Any, Callable, Dict, List, Optional
 
 logger = logging.getLogger("vulnmate.agents.base")
 
-try:
-    from langchain_openai import ChatOpenAI
-    from langchain.memory import ConversationBufferWindowMemory
-    from langchain.schema import SystemMessage
-    LANGCHAIN_AVAILABLE = True
-except ImportError:
-    LANGCHAIN_AVAILABLE = False
-    logger.warning("langchain-openai not installed. AI agents will run in mock mode.")
+from langchain_openai import ChatOpenAI
+from langchain.memory import ConversationBufferWindowMemory
+from langchain.schema import SystemMessage
+LANGCHAIN_AVAILABLE = True
 
 
 class AgentEvent:
