@@ -21,6 +21,7 @@ class ConnectionManager:
 
     def __init__(self):
         self._connections: Dict[str, WebSocket] = {}  # client_id → socket
+        self.main_loop: Optional[Any] = None  # To be set by main.py
 
     async def connect(self, websocket: WebSocket, client_id: str):
         await websocket.accept()
@@ -56,6 +57,14 @@ class ConnectionManager:
                 dead.append(cid)
         for cid in dead:
             self.disconnect(cid)
+
+    def broadcast_threadsafe(self, message: Dict[str, Any]):
+        """Schedule a broadcast from a different thread."""
+        import asyncio
+        if self.main_loop:
+            asyncio.run_coroutine_threadsafe(self.broadcast(message), self.main_loop)
+        else:
+            logger.debug("Cannot broadcast: main_loop not set")
 
     async def broadcast_terminal(self, session_id: str, line: str):
         await self.broadcast({"type": "terminal_output", "session_id": session_id, "line": line})

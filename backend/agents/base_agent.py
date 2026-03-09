@@ -9,11 +9,13 @@ from typing import Any, Callable, Dict, List, Optional
 
 logger = logging.getLogger("vulnmate.agents.base")
 
-from langchain_openai import ChatOpenAI
+import os
+import httpx
+from openai import AsyncOpenAI
 from langchain.memory import ConversationBufferWindowMemory
-from langchain.schema import SystemMessage
 LANGCHAIN_AVAILABLE = True
 
+VERSION_TAG = "v2.1-no-proxy"
 
 class AgentEvent:
     """Represents an event emitted by an agent."""
@@ -43,26 +45,36 @@ class BaseSecurityAgent(ABC):
     def __init__(
         self,
         name: str,
-        model: str = "gpt-4",
+        model: str = None,
         temperature: float = 0.2,
     ):
         self.name = name
+        
+        # Load config from env
+        env_model = os.getenv("DEFAULT_MODEL")
+        base_url = os.getenv("OPENAI_BASE_URL") # Can be used for Groq, Ollama, etc.
+        
+        # Safety for OpenAI specifically: Force gpt-4o-mini if gpt-4 is detected on default OpenAI endpoint
+        if not base_url and (env_model == "gpt-4" or model == "gpt-4"):
+            logger.warning(f"[{name}] gpt-4 detected on OpenAI endpoint. Forcing 'gpt-4o-mini' to avoid 404.")
+            env_model = "gpt-4o-mini"
+            if model == "gpt-4": model = None
+
+        self.model = model or env_model or "gpt-4o-mini"
+        self.temperature = temperature
         self.status: str = "idle"          # idle | running | error | completed
         self.task_count: int = 0
         self.success_count: int = 0
         self._event_callbacks: List[Callable[[AgentEvent], None]] = []
 
-        if LANGCHAIN_AVAILABLE:
-            import os
-            self.llm = ChatOpenAI(
-                model=model,
-                temperature=temperature,
-                openai_api_key=os.getenv("OPENAI_API_KEY", ""),
-            )
-            self.memory = ConversationBufferWindowMemory(k=20)
-        else:
-            self.llm = None
-            self.memory = None
+        # Initialize raw OpenAI-compatible client
+        logger.info(f"[{name}] {VERSION_TAG} | Connecting to: {base_url or 'OpenAI Default'}")
+        self.client = AsyncOpenAI(
+            api_key=os.getenv("OPENAI_API_KEY", ""),
+            base_url=base_url if base_url else None,
+            timeout=30.0
+        )
+        self.memory = ConversationBufferWindowMemory(k=20)
 
     # ── To be implemented by subclasses ──────────────────────────────────────
 
@@ -92,29 +104,54 @@ class BaseSecurityAgent(ABC):
 
     async def _execute(self, task: str, context: dict) -> str:
         """Default: asks the LLM directly with system prompt."""
-        if not self.llm:
+        if not self.client.api_key:
+            logger.error(f"[{self.name}] OPENAI_API_KEY is missing!")
             return f"[MOCK] {self.name} would process: {task}"
 
+        masked_key = f"{self.client.api_key[:6]}...{self.client.api_key[-4:]}" if self.client.api_key else "None"
+        logger.info(f"[{self.name}] {VERSION_TAG} | AI Request | Model: {self.model} | BaseURL: {self.client.base_url} | Key: {masked_key}")
+
         messages = [
-            SystemMessage(content=self.system_prompt),
+            {"role": "system", "content": self.system_prompt},
         ]
         if context:
-            messages.append(SystemMessage(content=f"Context:\n{context}"))
+            messages.append({"role": "system", "content": f"Context:\n{context}"})
 
-        response = await self.llm.ainvoke(messages + [
-            {"role": "user", "content": task}
-        ])
-        return response.content
+        messages.append({"role": "user", "content": task})
+
+        try:
+            response = await self.client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                temperature=self.temperature,
+            )
+            return response.choices[0].message.content
+        except Exception as e:
+            logger.error(f"[{self.name}] API call failed (Model: {self.model}): {e}")
+            import traceback
+            logger.error(traceback.format_exc())
+            raise
 
     async def ask(self, prompt: str) -> str:
         """Quick LLM query without full task context."""
-        if not self.llm:
+        if not self.client.api_key:
             return f"[MOCK] Response to: {prompt}"
-        response = await self.llm.ainvoke([
-            SystemMessage(content=self.system_prompt),
-            {"role": "user", "content": prompt}
-        ])
-        return response.content
+        
+        logger.info(f"[{self.name}] Final model for quick query: {self.model}")
+        
+        try:
+            response = await self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": self.system_prompt},
+                    {"role": "user", "content": prompt}
+                ],
+                temperature=self.temperature,
+            )
+            return response.choices[0].message.content
+        except Exception as e:
+            logger.error(f"[{self.name}] API call failed (ask) with model {self.model}: {e}")
+            raise
 
     # ── Events & Status ───────────────────────────────────────────────────────
 

@@ -108,39 +108,42 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { useProxyStore } from '../stores'
 import { proxyAPI } from '../services/api'
 import { useRouter } from 'vue-router'
 
 const router = useRouter()
 const proxyStore = useProxyStore()
-const port = ref(8080)
-const running = ref(false)
-const interceptorEnabled = ref(false)
+const port = ref(proxyStore.port || 8080)
+const running = computed(() => proxyStore.running)
+const interceptorEnabled = computed(() => proxyStore.interceptorEnabled)
 const tab = ref('detail')
 const selectedEntry = ref(null)
 const detailEntry = ref(null)
 
 async function startProxy() {
   await proxyAPI.start('127.0.0.1', port.value)
-  running.value = true
   proxyStore.running = true
   proxyStore.port = port.value
 }
 async function stopProxy() {
   await proxyAPI.stop()
-  running.value = false
   proxyStore.running = false
 }
 async function toggleInterceptor() {
-  interceptorEnabled.value = !interceptorEnabled.value
-  await proxyAPI.toggleInterceptor(interceptorEnabled.value)
-  proxyStore.interceptorEnabled = interceptorEnabled.value
+  const newState = !proxyStore.interceptorEnabled
+  await proxyAPI.toggleInterceptor(newState)
+  proxyStore.interceptorEnabled = newState
 }
 
 function selectEntry(i, entry) { selectedEntry.value = i; detailEntry.value = entry }
-function sendToRepeater() { router.push('/repeater') }
+function sendToRepeater() {
+  if (detailEntry.value) {
+    proxyStore.setRepeaterRequest(detailEntry.value)
+    router.push('/repeater')
+  }
+}
 
 async function forwardReq(id) { await proxyAPI.forwardRequest(id) }
 async function dropReq(id) { await proxyAPI.dropRequest(id) }

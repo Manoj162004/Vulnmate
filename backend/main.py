@@ -10,8 +10,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 
-# Load environment variables
-load_dotenv()
+# Load environment variables from project root
+from pathlib import Path
+env_path = Path(__file__).parent.parent / '.env'
+load_dotenv(dotenv_path=env_path)
 
 # Logging configuration
 logging.basicConfig(
@@ -31,7 +33,10 @@ from websocket.manager import router as ws_router
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Startup & shutdown lifecycle."""
-    logger.info("VulnMate backend starting up...")
+    import asyncio
+    from websocket.manager import manager
+    manager.main_loop = asyncio.get_running_loop()
+    logger.info(f"VulnMate backend starting up (Model: {os.getenv('DEFAULT_MODEL', 'gpt-4o-mini-default')})...")
     yield
     logger.info("VulnMate backend shutting down...")
 

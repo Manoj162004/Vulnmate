@@ -83,9 +83,11 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { repeaterAPI, agentsAPI } from '../services/api'
+import { useProxyStore } from '../stores'
 
+const proxyStore = useProxyStore()
 const method = ref('GET')
 const url = ref('')
 const headers = ref([{ key: 'Content-Type', value: 'application/json' }])
@@ -94,6 +96,20 @@ const response = ref(null)
 const sending = ref(false)
 const history = ref([])
 const aiAnalysis = ref('')
+
+onMounted(() => {
+  if (proxyStore.repeaterRequest) {
+    const req = proxyStore.repeaterRequest
+    method.value = req.method || 'GET'
+    url.value = req.url || ''
+    body.value = req.body || ''
+    if (req.headers) {
+      headers.value = Object.entries(req.headers).map(([key, value]) => ({ key, value }))
+    }
+    // Clear the store so it doesn't re-populate on manual navigation
+    proxyStore.setRepeaterRequest(null)
+  }
+})
 
 const formattedBody = computed(() => {
   if (!response.value?.body) return ''

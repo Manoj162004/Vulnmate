@@ -80,6 +80,11 @@ export const useProxyStore = defineStore('proxy', () => {
   const interceptorEnabled = ref(false)
   const requestQueue = ref([])
   const proxyLog = ref([])
+  const repeaterRequest = ref(null)
+
+  function setRepeaterRequest(req) {
+    repeaterRequest.value = req
+  }
 
   function logEntry(entry) {
     proxyLog.value.unshift({ ...entry, timestamp: new Date().toISOString() })
@@ -98,7 +103,8 @@ export const useProxyStore = defineStore('proxy', () => {
   })
 
   return {
-    running, port, interceptorEnabled, requestQueue, proxyLog, logEntry,
+    running, port, interceptorEnabled, requestQueue, proxyLog, repeaterRequest,
+    logEntry, setRepeaterRequest,
   }
 })
 

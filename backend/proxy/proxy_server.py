@@ -88,15 +88,17 @@ class MITMProxy:
 
         def _run():
             import asyncio as aio
-            aio.set_event_loop(aio.new_event_loop())
-            new_loop = aio.get_event_loop()
+            new_loop = aio.new_event_loop()
+            aio.set_event_loop(new_loop)
 
-            opts = options.Options(listen_host=host, listen_port=port)
-            self._master = DumpMaster(opts, with_termlog=False, with_dumper=False)
-            self._master.addons.add(self.addon)
+            async def _start_async():
+                opts = options.Options(listen_host=host, listen_port=port)
+                self._master = DumpMaster(opts, with_termlog=False, with_dumper=False)
+                self._master.addons.add(self.addon)
+                await self._master.run()
 
             try:
-                new_loop.run_until_complete(self._master.run())
+                new_loop.run_until_complete(_start_async())
             except Exception as e:
                 logger.info(f"Proxy loop ended: {e}")
 

@@ -16,13 +16,13 @@ logger = logging.getLogger("vulnmate.routes.agents")
 # ── Wire agent events → WS broadcast ─────────────────────────────────────────
 
 def _on_agent_event(event: AgentEvent):
-    import asyncio
     try:
-        loop = asyncio.get_event_loop()
-        if loop.is_running():
-            loop.create_task(
-                manager.broadcast_agent_event(event.agent_name, event.event_type, event.data)
-            )
+        manager.broadcast_threadsafe({
+            "type": "agent_event",
+            "agent": event.agent_name,
+            "event": event.event_type,
+            "data": event.data,
+        })
     except Exception as e:
         logger.debug(f"Agent event WS error: {e}")
 

@@ -30,11 +30,8 @@ class DropRequest(BaseModel):
 # ── Intercept callback → WS broadcast ────────────────────────────────────────
 
 def _on_intercept_event(event: str, data: dict):
-    import asyncio
     try:
-        loop = asyncio.get_event_loop()
-        if loop.is_running():
-            loop.create_task(manager.broadcast({"type": event, "request": data}))
+        manager.broadcast_threadsafe({"type": event, "request": data})
     except Exception as e:
         logger.debug(f"WS broadcast error: {e}")
 
@@ -44,22 +41,28 @@ interceptor.on_event(_on_intercept_event)
 # ── Also hook proxy addon → broadcast all traffic ────────────────────────────
 
 def _on_proxy_request(req_data: dict):
-    import asyncio
     try:
-        loop = asyncio.get_event_loop()
-        if loop.is_running():
-            loop.create_task(manager.broadcast_proxy_request(req_data))
-            # If interceptor is enabled, add to queue
-            interceptor.intercept(
-                method=req_data["method"],
-                url=req_data["url"],
-                headers=req_data["headers"],
-                body=req_data.get("body", ""),
-            )
+        manager.broadcast_threadsafe({"type": "proxy_request", "request": req_data})
+        # If interceptor is enabled, add to queue
+        interceptor.intercept(
+            method=req_data["method"],
+            url=req_data["url"],
+            headers=req_data["headers"],
+            body=req_data.get("body", ""),
+        )
     except Exception as e:
         logger.debug(f"Proxy request hook error: {e}")
 
 proxy_server.addon.on_request(_on_proxy_request)
+
+
+def _on_proxy_response(resp_data: dict):
+    try:
+        manager.broadcast_threadsafe({"type": "proxy_response", "response": resp_data})
+    except Exception as e:
+        logger.debug(f"Proxy response hook error: {e}")
+
+proxy_server.addon.on_response(_on_proxy_response)
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
