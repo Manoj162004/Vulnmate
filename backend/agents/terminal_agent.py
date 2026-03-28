@@ -1,189 +1,244 @@
 """
-Terminal Agent
+Terminal Agent — V4 Elite
+==========================
 Specializes in command-line reconnaissance, vulnerability scanning,
-and tool execution. Suggests, executes, and analyzes terminal commands.
+tool execution, and chained command analysis.
+
+Now with:
+- Pre-flight tool checks (check_tool/install_tool before any command)
+- Chained recon (output of each command feeds next decision)
+- Auto-parse nmap/nikto/whatweb output for actionable findings  
+- Platform-aware command generation (Windows/Linux)
+- CVE research after service version detection
 """
 import logging
 from typing import Dict, Optional
 
 from agents.base_agent import BaseSecurityAgent
+from tools import (
+    EXECUTE_COMMAND_SCHEMA,
+    HTTP_REQUEST_SCHEMA,
+    FINGERPRINT_TARGET_SCHEMA,
+    CHECK_TOOL_SCHEMA,
+    INSTALL_TOOL_SCHEMA,
+    SEARCH_CVES_SCHEMA,
+    SEARCH_GITHUB_POCS_SCHEMA,
+)
 
 logger = logging.getLogger("vulnmate.agents.terminal")
 
 
 class TerminalAgent(BaseSecurityAgent):
     """
-    Terminal specialist agent.
-    
-    Responsibilities:
-    - Suggest and execute security commands (nmap, nikto, sqlmap, etc.)
-    - Analyze command output for vulnerabilities
-    - Build reconnaissance command chains
-    - Parse tool output into structured findings
+    Terminal specialist — command-line recon, scanning, chained analysis.
     """
 
     def __init__(self):
-        super().__init__(name="Terminal Agent", temperature=0.1)
+        super().__init__(
+            name="Terminal Agent",
+            temperature=0.1,
+            tools=[
+                EXECUTE_COMMAND_SCHEMA,
+                HTTP_REQUEST_SCHEMA,
+                CHECK_TOOL_SCHEMA,
+                INSTALL_TOOL_SCHEMA,
+                SEARCH_CVES_SCHEMA,
+                SEARCH_GITHUB_POCS_SCHEMA,
+            ]
+        )
 
     @property
     def system_prompt(self) -> str:
         return """You are an elite penetration tester specialized in command-line security tools.
 
-Your responsibilities:
-1. Suggest the most effective security commands for a given target/context
-2. Analyze command output to identify vulnerabilities, open ports, services, and misconfigurations
-3. Build logical command chains (recon → enumeration → exploitation)
-4. Parse tool outputs (nmap, nikto, sqlmap, gobuster, etc.) into structured findings
-5. Explain findings clearly and suggest next steps
+WORKFLOW (always follow this chain):
+1. check_tool before EVERY command to ensure it's installed
+2. install_tool automatically if missing (never skip a tool because it's absent)
+3. Execute commands in logical chains — output feeds next decision
+4. Parse ALL output for: open ports, service versions, file paths, credentials, CVEs
+5. After finding a service version → search_cves immediately
+6. Escalate findings: version disclosure → CVE → exploit check
 
-Rules:
-- Only suggest commands appropriate for authorized penetration testing
-- Prioritize information gathering before exploitation attempts
-- Always explain WHY you're suggesting a command
-- Format findings as JSON when asked
-- Flag critical findings immediately
+PLATFORM AWARENESS:
+- Detect if running on Windows (PowerShell) or Linux (bash)
+- Windows: use 'nmap.exe', 'curl.exe', Python where Linux tools are absent
+- Linux: full tool suite available
 
-Tools available: nmap, nikto, sqlmap, gobuster, dirb, ffuf, hydra, masscan, whatweb, wafw00f"""
+CHAINED RECON STRATEGY:
+Port scan → Service enum → Version disclosure → CVE search → Exploit identification → Attack surface map
+
+CRITICAL RULES:
+- NEVER execute a command without check_tool first
+- Parse every tool output thoroughly — version strings are gold
+- Use nmap NSE scripts relevant to discovered services (e.g., --script=http-auth,http-headers,ssl-cert)
+- Adapt commands based on what you find — this is not a static checklist
+
+TOOLS TO USE (check/install via check_tool + install_tool):
+nmap, nikto, whatweb, gobuster, ffuf, curl, dig, whois, subfinder, nuclei, katana, wafw00f"""
 
     async def suggest_commands(self, target: str, context: str = "") -> str:
-        """Generate a prioritized list of commands for the given target."""
+        """Generate prioritized commands for the given target."""
         prompt = f"""Target: {target}
-Context: {context or 'Initial reconnaissance - no prior information'}
+Context: {context or 'Initial reconnaissance'}
+Tech Profile from Mission Memory: {self.mission_memory.get('tech_profile', {}) if self.mission_memory else 'Not yet fingerprinted'}
 
-Generate a prioritized list of 5-8 security commands to run against this target.
-For each command provide:
-1. The exact command to run
-2. What it tests/discovers
-3. What to look for in the output
+Generate a prioritized chain of 6-10 security commands.
+For EACH command:
+1. The exact command string (platform-appropriate)
+2. Why this command — what intelligence it yields
+3. What to look for in the output → how it feeds the next command
+4. Which tool to check_tool/install_tool before running
 
-Format as a numbered list."""
+Focus on commands specific to the detected tech stack."""
         return await self.ask(prompt)
 
     async def analyze_output(self, command: str, output: str) -> dict:
         """Parse command output and extract security findings."""
-        prompt = f"""Command executed: {command}
-
+        prompt = f"""Command: {command}
 Output:
-{output[:4000]}  
+{output[:4000]}
 
-Analyze this output and provide a structured JSON response with:
+Analyze and extract:
+- Service versions (exact strings) → look up CVEs for each
+- Open ports and services
+- Vulnerabilities and misconfigurations
+- Credentials, tokens, or sensitive data exposed
+- Next commands to run based on findings
+
+Return JSON:
 {{
-  "summary": "Brief summary of findings",
-  "findings": [
-    {{"severity": "high|medium|low|info", "type": "vuln type", "detail": "specific finding"}}
-  ],
+  "summary": "...",
+  "service_versions": [{{"service": "", "version": "", "search_cve_for": ""}}],
   "open_ports": [],
-  "services": [],
-  "vulnerabilities": [],
-  "recommended_next_steps": []
+  "vulnerabilities": [{{"severity": "", "type": "", "detail": ""}}],
+  "exposed_data": [],
+  "next_commands": []
 }}"""
         result = await self.ask(prompt)
         return {"raw": result, "command": command}
 
     async def run_recon(self, target: str) -> str:
-        """Full reconnaissance workflow."""
-        task = f"""Perform a comprehensive initial reconnaissance plan for target: {target}
+        """Full autonomous recon workflow."""
+        task = f"""Perform comprehensive terminal-based reconnaissance on: {target}
 
-Steps to plan:
-1. Passive recon (WHOIS, DNS, subdomain enumeration)
-2. Active recon (port scan, service detection)
-3. Web application fingerprinting
-4. Directory/file enumeration
-5. Vulnerability scanning
+Follow this exact workflow:
+1. check_tool nmap → install if missing → execute: nmap -sV -sC -p- --min-rate=1000 {target}
+2. Parse nmap output for ALL service versions → search_cves for each
+3. check_tool nikto → install if missing → execute: nikto -h {target}
+4. check_tool whatweb → install if missing → execute: whatweb {target}
+5. check_tool wafw00f → install if missing → detect WAF: wafw00f {target}
+6. Based on findings, run targeted NSE scripts (e.g., nmap --script=http-auth if web found)
+7. search_github_pocs for any interesting CVEs found
+8. Compile findings into a structured attack surface report
 
-For each step, provide the exact commands to run and what to look for."""
+Do NOT skip any step. Install missing tools automatically."""
         return await self.run(task)
 
 
 class TrafficAgent(BaseSecurityAgent):
     """
-    Network traffic analysis agent.
-    
-    Responsibilities:
-    - Analyze HTTP/HTTPS request/response pairs
-    - Identify injection points and vulnerable parameters
-    - Detect security misconfigurations in headers
-    - Flag sensitive data exposure
-    - Identify authentication and session management issues
+    HTTP traffic analysis agent — deep injection point detection.
+    Now with parameter pollution, mass assignment detection, and business logic analysis.
     """
 
     def __init__(self):
-        super().__init__(name="Traffic Agent", temperature=0.1)
+        super().__init__(
+            name="Traffic Agent",
+            temperature=0.1,
+            tools=[HTTP_REQUEST_SCHEMA, FINGERPRINT_TARGET_SCHEMA]
+        )
 
     @property
     def system_prompt(self) -> str:
         return """You are an expert in HTTP traffic analysis and web application security.
 
-Your responsibilities:
-1. Analyze HTTP requests and responses for security vulnerabilities
-2. Identify SQL injection, XSS, CSRF, IDOR, path traversal, and other injection points
-3. Detect insecure headers, missing security headers, and cookie issues
-4. Flag sensitive data in requests/responses (credentials, tokens, PII)
-5. Identify authentication and session management weaknesses
-6. Detect business logic flaws from traffic patterns
+YOUR ANALYSIS FRAMEWORK:
+1. Vulnerability Detection (analyze ALL vectors, not just obvious ones):
+   - Injection: SQLi, XSS, SSTI, XXE, SSRF, LDAP, XML, header injection
+   - Auth: JWT issues, session fixation, CSRF absent, auth bypass via parameter
+   - Access Control: IDOR (try incrementing IDs), privilege escalation, mass assignment
+   - Business Logic: price manipulation, workflow bypass, race conditions, negative values
+   - Info Disclosure: stack traces, debug modes, version disclosure, directory listings
 
-Always provide:
-- Risk rating (Critical/High/Medium/Low/Info)
-- Specific parameter/header/field causing the issue
-- Proof-of-concept payload where applicable
-- Remediation advice"""
+2. PARAMETER POLLUTION (critical for bypasses):
+   - Duplicate parameters: ?id=1&id=2 (first wins vs last wins per framework)
+   - JSON injection in form data
+   - Array parameters: ?id[]=1&id[]=2
+
+3. HEADER ANALYSIS:
+   - Missing: HSTS, CSP, X-Frame-Options, X-Content-Type-Options, CORS headers
+   - Dangerous: X-Forwarded-For (IP bypass), Host injection (SSRF), Origin (CORS bypass)
+   - Cookie: Missing HttpOnly, Secure, SameSite flags — session theft risk
+
+4. TECH-STACK-SPECIFIC CHECKS:
+   - Laravel → CSRF bypass, debug mode (.env exposure)
+   - Django → CSRF enforcement, admin at /admin
+   - Spring → actuator endpoints, Spring EL injection
+   - Express → prototype pollution, path traversal via encoded slashes
+   - PHP → type juggling (== vs ===), file inclusion via parameters
+
+Always provide: Risk rating, exact parameter/header, PoC payload, remediation."""
 
     async def analyze_request(self, request: dict) -> dict:
-        """Analyze a single HTTP request for vulnerabilities."""
-        prompt = f"""Analyze this HTTP request for security vulnerabilities:
+        """Deep analysis of a single HTTP request."""
+        prompt = f"""Analyze this HTTP request for ALL security vulnerabilities:
 
 Method: {request.get('method', 'GET')}
 URL: {request.get('url', '')}
 Headers: {request.get('headers', {})}
-Body: {request.get('body', '')[:2000]}
+Body: {str(request.get('body', ''))[:2000]}
 
-Check for ALL of the following:
-- SQL injection in parameters/body
-- XSS in reflected parameters
-- CSRF token presence/absence
-- Sensitive data in URL parameters
-- Insecure HTTP methods
-- Authentication header issues
-- Path traversal attempts
+Perform DEEP analysis:
+- Every parameter (URL, body, JSON fields, arrays) for injection potential
+- Header security (missing headers, dangerous values)
+- Auth mechanism analysis
+- Parameter pollution opportunities
+- Business logic anomalies
+- Tech-stack-specific vulnerabilities based on observed headers/cookies
 
-Return JSON with findings."""
+Return comprehensive JSON with all findings and suggested payloads for each."""
         result = await self.ask(prompt)
         return {"analysis": result, "request_url": request.get("url", "")}
 
     async def analyze_response(self, response: dict, request: dict) -> dict:
-        """Analyze HTTP response for security issues."""
+        """Deep analysis of HTTP response."""
         prompt = f"""Analyze this HTTP response for security vulnerabilities:
 
 Request URL: {request.get('url', '')}
 Response Status: {response.get('status_code', 200)}
 Response Headers: {response.get('headers', {})}
-Response Body (first 2000 chars): {response.get('body', '')[:2000]}
+Response Body (2000 chars): {str(response.get('body', ''))[:2000]}
 
 Check for:
-- Missing security headers (HSTS, CSP, X-Frame-Options, etc.)
-- Sensitive data exposure (stack traces, credentials, internal IPs)
-- Server/technology version disclosure
+- Missing security headers (HSTS, CSP, X-Frame-Options, CORP, COEP, COOP)
+- Sensitive data exposure (stack traces, credentials, tokens, internal IPs, secrets)
+- Server/technology version disclosure → which CVEs apply?
 - Cookie security flags (HttpOnly, Secure, SameSite)
-- Error messages revealing internal structure
-- Verbose error pages
+- Verbose error pages revealing internal structure
+- Debug mode indicators
+- CORS misconfiguration (Access-Control-Allow-Origin: *)
+- Dangerous response-reflected parameters (XSS risk)
 
-Return JSON with severity-rated findings."""
+Return severity-rated JSON findings with PoC payloads."""
         result = await self.ask(prompt)
         return {"analysis": result, "status_code": response.get("status_code")}
 
     async def detect_injection_points(self, traffic_history: list) -> str:
-        """Analyze multiple requests to find injection points."""
+        """Analyze multiple requests for injection opportunities."""
         summary = []
-        for req in traffic_history[:10]:  # Limit to 10 requests
+        for req in traffic_history[:15]:
             summary.append(f"{req.get('method')} {req.get('url')}")
-        
-        prompt = f"""Given these HTTP endpoints, identify all potential injection points:
+
+        prompt = f"""Given these HTTP endpoints, perform deep injection point analysis:
 
 {chr(10).join(summary)}
 
-For each endpoint, identify:
-1. URL parameters that could be injectable
-2. Body parameters susceptible to injection
-3. Headers worth testing
-4. Suggested test payloads for each point"""
+For EACH endpoint:
+1. URL parameters, body parameters, headers that could be injectable
+2. Parameter pollution opportunities
+3. JSON/array field injection paths
+4. Suggested payload types per injection point
+5. Priority ranking (which to hit first)
+
+Think about what's unique to the observed pattern — look for business logic and IDOR, not just SQLi/XSS."""
         return await self.run(prompt)
